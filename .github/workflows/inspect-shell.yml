@@ -1,0 +1,60 @@
+name: Inspect LineageOS Freeform Shell
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout LineageOS frameworks/base
+        uses: actions/checkout@v4
+        with:
+          repository: LineageOS/android_frameworks_base
+          ref: lineage-24.0
+          path: frameworks_base
+          fetch-depth: 1
+
+      - name: Collect freeform and desktop-mode source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p source-dump
+          cd frameworks_base
+          {
+            echo "Branch: lineage-24.0"
+            echo "Commit: $(git rev-parse HEAD)"
+          } > ../source-dump/REVISION.txt
+
+          # Find by class/content rather than assuming package paths.
+          grep -RIlE \
+            'class FreeformFallbackTransitionObserver|class DesktopModeWindowDecorViewModel|class CaptionWindowDecorViewModel|class FreeformTaskListener' \
+            libs/WindowManager/Shell 2>/dev/null | while read -r f; do
+              mkdir -p "../source-dump/$(dirname "$f")"
+              cp "$f" "../source-dump/$f"
+            done
+
+          # Include nearby desktop-mode / window-decoration implementation.
+          find libs/WindowManager/Shell/src -type f \\
+            \( -name '*.java' -o -name '*.kt' \) \\
+            | grep -E '/(desktopmode|windowdecor)/' \\
+            | while read -r f; do
+                mkdir -p "../source-dump/$(dirname "$f")"
+                cp "$f" "../source-dump/$f"
+              done
+
+          test -s ../source-dump/REVISION.txt
+          find ../source-dump -type f -print
+
+      - name: Upload source dump
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdx225-lineage24-freeform-source
+          path: source-dump/
+          if-no-files-found: error
+          retention-days: 7
