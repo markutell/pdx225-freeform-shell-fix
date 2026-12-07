@@ -20,35 +20,29 @@ jobs:
           path: frameworks_base
           fetch-depth: 1
 
-      - name: Collect freeform and desktop-mode source
+      - name: Collect Freeform and Desktop source
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p source-dump
           cd frameworks_base
-          {
-            echo "Branch: lineage-24.0"
-            echo "Commit: $(git rev-parse HEAD)"
-          } > ../source-dump/REVISION.txt
 
-          # Find by class/content rather than assuming package paths.
-          grep -RIlE \
-            'class FreeformFallbackTransitionObserver|class DesktopModeWindowDecorViewModel|class CaptionWindowDecorViewModel|class FreeformTaskListener' \
-            libs/WindowManager/Shell 2>/dev/null | while read -r f; do
+          echo "Branch: lineage-24.0" > ../source-dump/REVISION.txt
+          echo "Commit: $(git rev-parse HEAD)" >> ../source-dump/REVISION.txt
+
+          while IFS= read -r -d '' f; do
+            if grep -qE 'class FreeformFallbackTransitionObserver|class DesktopModeWindowDecorViewModel|class CaptionWindowDecorViewModel|class FreeformTaskListener' "$f"; then
               mkdir -p "../source-dump/$(dirname "$f")"
               cp "$f" "../source-dump/$f"
-            done
+            fi
+          done < <(find libs/WindowManager/Shell -type f \( -name '*.java' -o -name '*.kt' \) -print0)
 
-          # Include nearby desktop-mode / window-decoration implementation.
-          find libs/WindowManager/Shell/src -type f \\
-            \( -name '*.java' -o -name '*.kt' \) \\
-            | grep -E '/(desktopmode|windowdecor)/' \\
-            | while read -r f; do
-                mkdir -p "../source-dump/$(dirname "$f")"
-                cp "$f" "../source-dump/$f"
-              done
+          while IFS= read -r -d '' f; do
+            mkdir -p "../source-dump/$(dirname "$f")"
+            cp "$f" "../source-dump/$f"
+          done < <(find libs/WindowManager/Shell/src -type f \( -path '*/desktopmode/*' -o -path '*/windowdecor/*' \) \( -name '*.java' -o -name '*.kt' \) -print0)
 
-          test -s ../source-dump/REVISION.txt
+          echo "Collected files:"
           find ../source-dump -type f -print
 
       - name: Upload source dump
