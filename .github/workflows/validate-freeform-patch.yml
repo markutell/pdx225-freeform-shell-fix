@@ -1,0 +1,51 @@
+name: Validate PDX225 Freeform patch
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'pdx225-los24-freeform-legacy.patch'
+      - '.github/workflows/validate-freeform-patch.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout patch repository
+        uses: actions/checkout@v4
+
+      - name: Checkout LineageOS frameworks/base base revision
+        uses: actions/checkout@v4
+        with:
+          repository: LineageOS/android_frameworks_base
+          ref: 2944bd692daa13ad76fdf9a1914f15d62b2f846f
+          path: frameworks_base
+          fetch-depth: 1
+
+      - name: Check and apply patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd frameworks_base
+          git apply --check ../pdx225-los24-freeform-legacy.patch
+          git apply ../pdx225-los24-freeform-legacy.patch
+          git diff --check
+          git diff --stat
+          mkdir -p ../patched-source
+          git diff > ../patched-source/applied-changes.diff
+          cp -R libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt ../patched-source/
+          cp -R libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt ../patched-source/
+          cp -R libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt ../patched-source/
+
+      - name: Upload validated patch and source
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdx225-freeform-patched-source
+          path: |
+            pdx225-los24-freeform-legacy.patch
+            patched-source/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,144 @@
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
+@@ -17,12 +17,14 @@
+ package com.android.wm.shell.desktopmode
+ 
+ import android.app.TaskInfo
++import android.view.Display
+ import android.view.WindowManager.TRANSIT_CHANGE
+ import android.view.WindowManager.TRANSIT_TO_FRONT
+ import android.window.TransitionInfo
+ import android.window.TransitionInfo.FLAG_MOVED_TO_TOP
+ import android.window.WindowContainerTransaction
+ import com.android.internal.protolog.ProtoLog
++import com.android.wm.shell.common.DisplayController
+ import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.EnterReason
+ import com.android.wm.shell.desktopmode.multidesks.DesksController
+ import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
+@@ -31,6 +33,7 @@
+ import com.android.wm.shell.shared.TransitionUtil
+ import com.android.wm.shell.shared.annotations.ShellMainThreadImmediate
+ import com.android.wm.shell.shared.desktopmode.DesktopConfig
++import com.android.wm.shell.shared.desktopmode.DesktopState
+ import com.android.wm.shell.transition.Transitions
+ import java.util.Optional
+ import kotlinx.coroutines.CoroutineScope
+@@ -42,6 +45,8 @@
+  */
+ class FreeformFallbackTransitionObserver(
+     private val transitions: Transitions,
++    private val displayController: DisplayController,
++    private val desktopState: DesktopState,
+     @ShellMainThreadImmediate private val mainScopeImmediate: CoroutineScope,
+     private val pinnedLayerController: Optional<PinnedLayerController>,
+     private val desktopTasksControllerLazy: dagger.Lazy<Optional<DesktopTasksController>>,
+@@ -58,7 +63,15 @@
+      */
+     fun onTransitionReady(info: TransitionInfo) {
+         val deskTasksController = desktopTasksControllerLazy.get().orElse(null) ?: return
+-        val potentialOrphanFreeformChanges = info.potentialOrphanFreeformTasks()
++        // Legacy freeform windows on displays without desktop-mode support must remain
++        // managed by FreeformTaskListener. Moving them to a desk that cannot exist makes
++        // the task disappear (FreeformFallbackTransitionObserver: No desk available).
++        val potentialOrphanFreeformChanges =
++            info.potentialOrphanFreeformTasks().filter { change ->
++                val taskInfo = change.taskInfo ?: return@filter false
++                val display = displayController.getDisplay(taskInfo.displayId) ?: return@filter false
++                desktopState.isDesktopModeSupportedOnDisplay(display)
++            }
+ 
+         if (potentialOrphanFreeformChanges.isEmpty()) return
+ 
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt
+@@ -58,6 +58,13 @@
+         // If DisplayController doesn't have it tracked, it could be a private/managed display, so
+         // return false if display is null
+         val display = displayController.getDisplay(taskInfo.displayId) ?: return false
++
++        // Legacy freeform tasks already have explicit windowing bounds. Do not gate their
++        // caption on desktop-mode eligibility for the display; this also supports internal
++        // displays where desktop mode is unavailable.
++        if (taskInfo.windowingMode == WINDOWING_MODE_FREEFORM) {
++            return true
++        }
+ 
+         if (!ENABLE_PROJECTED_DISPLAY_DESKTOP_MODE.isTrue) {
+             return allowedForTask(taskInfo, display, isKeyguardVisAndOccluded)
+--- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt
++++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt
+@@ -17,10 +17,12 @@
+ package com.android.wm.shell.desktopmode
+ 
+ import android.testing.AndroidTestingRunner
++import android.view.Display
+ import android.view.WindowManager.TRANSIT_OPEN
+ import android.window.TransitionInfo
+ import androidx.test.filters.SmallTest
+ import com.android.wm.shell.ShellTestCase
++import com.android.wm.shell.common.DisplayController
+ import com.android.wm.shell.desktopmode.DesktopTestHelpers.createFreeformTask
+ import com.android.wm.shell.desktopmode.DesktopTestHelpers.createFullscreenTask
+ import com.android.wm.shell.desktopmode.data.DesktopRepository
+@@ -28,6 +30,7 @@
+ import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
+ import com.android.wm.shell.pinnedlayer.phone.PinnedLayerController
+ import com.android.wm.shell.shared.desktopmode.DesktopConfig
++import com.android.wm.shell.shared.desktopmode.DesktopState
+ import com.android.wm.shell.transition.Transitions
+ import java.util.Optional
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -58,6 +61,9 @@
+ class FreeformFallbackTransitionObserverTest : ShellTestCase() {
+ 
+     private val transitions = mock<Transitions>()
++    private val displayController = mock<DisplayController>()
++    private val desktopState = mock<DesktopState>()
++    private val display = mock<Display>()
+     private val testScope = TestScope()
+     private val pinnedLayerController: PinnedLayerController = mock()
+     private val desktopTasksController: DesktopTasksController = mock()
+@@ -75,6 +81,8 @@
+ 
+     @Before
+     fun setup() {
++        whenever(displayController.getDisplay(any())).thenReturn(display)
++        whenever(desktopState.isDesktopModeSupportedOnDisplay(display)).thenReturn(true)
+         whenever(desktopUserRepositories.getProfile(any())).thenReturn(desktopRepository)
+         whenever(desktopRepository.getDefaultDeskId(any())).thenReturn(MOCK_DESK_ID)
+         whenever(desktopRepository.isDeskActive(any())).thenReturn(true)
+@@ -89,6 +97,8 @@
+         transitionObserver =
+             FreeformFallbackTransitionObserver(
+                 transitions,
++                displayController,
++                desktopState,
+                 testScope,
+                 Optional.of(pinnedLayerController),
+                 desktopTasksControllerLazy,
+@@ -127,6 +137,25 @@
+     }
+ 
+     @Test
++    fun onTransitionReady_freeformOnDisplayWithoutDesktopSupport_notMovedToDesk() {
++        testScope.runTest {
++            val info = mock<TransitionInfo>()
++            val mockChange = mock<TransitionInfo.Change>()
++            val mockTaskInfo = createFreeformTask()
++            whenever(mockChange.taskInfo).thenReturn(mockTaskInfo)
++            whenever(mockChange.mode).thenReturn(TRANSIT_OPEN)
++            whenever(info.changes).thenReturn(listOf(mockChange))
++            whenever(desktopState.isDesktopModeSupportedOnDisplay(display)).thenReturn(false)
++
++            transitionObserver.onTransitionReady(info)
++
++            verify(desksOrganizer, never())
++                .moveTaskToDesk(any(), eq(MOCK_DESK_ID), eq(mockTaskInfo), any())
++            verify(transitions, never()).startTransition(any(), any(), any())
++        }
++    }
++
++    @Test
+     fun onTransitionReady_pinnedOrphanFreeformTasks_notMovedToDesk() {
+         testScope.runTest {
+             // Setup transition info changes with freeform task.
