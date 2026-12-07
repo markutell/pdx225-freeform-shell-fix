@@ -45,6 +45,16 @@ jobs:
           echo "Collected files:"
           find ../source-dump -type f -print
 
+      - name: Collect observer wiring and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd frameworks_base
+          while IFS= read -r -d '' f; do
+            mkdir -p "../source-dump/$(dirname "$f")"
+            cp "$f" "../source-dump/$f"
+          done < <(grep -RIlZ 'FreeformFallbackTransitionObserver' libs/WindowManager/Shell/src libs/WindowManager/Shell/tests)
+
       - name: Upload source dump
         uses: actions/upload-artifact@v4
         with:
