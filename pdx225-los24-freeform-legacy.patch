@@ -66,7 +66,7 @@ index d98b0f9..2e75465 100644
          if (potentialOrphanFreeformChanges.isEmpty()) return
  
 diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt
-index 20390ee..f91099b 100644
+index 20390ee..efe2ae0 100644
 --- a/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt
 +++ b/libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt
 @@ -58,12 +58,14 @@ class CaptionVisibilityHelper(
@@ -87,18 +87,8 @@ index 20390ee..f91099b 100644
      }
  
      private fun allowedForTask(
-@@ -154,7 +156,8 @@ class CaptionVisibilityHelper(
-             return false
-         }
- 
--        return desktopState.canEnterDesktopModeOrShowAppHandle &&
-+        return (desktopState.canEnterDesktopModeOrShowAppHandle ||
-+            taskInfo.windowingMode == WINDOWING_MODE_FREEFORM) &&
-             taskInfo.windowingMode != WindowConfiguration.WINDOWING_MODE_PINNED &&
-             !taskInfo.configuration.windowConfiguration.isAlwaysOnTop &&
-             !taskInfo.isBubble()
 diff --git a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt
-index ad7a297..24a44d8 100644
+index ad7a297..5e96cc3 100644
 --- a/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt
 +++ b/libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt
 @@ -17,10 +17,12 @@
@@ -150,7 +140,7 @@ index ad7a297..24a44d8 100644
                  testScope,
                  Optional.of(pinnedLayerController),
                  desktopTasksControllerLazy,
-@@ -126,6 +136,26 @@ class FreeformFallbackTransitionObserverTest : ShellTestCase() {
+@@ -126,6 +136,45 @@ class FreeformFallbackTransitionObserverTest : ShellTestCase() {
          }
      }
  
@@ -165,6 +155,25 @@ index ad7a297..24a44d8 100644
 +            whenever(mockChange.mode).thenReturn(TRANSIT_OPEN)
 +            whenever(info.changes).thenReturn(listOf(mockChange))
 +            whenever(desktopState.isDesktopModeSupportedOnDisplay(display)).thenReturn(false)
++
++            transitionObserver.onTransitionReady(info)
++
++            verify(desksOrganizer, never())
++                .moveTaskToDesk(any(), eq(MOCK_DESK_ID), eq(mockTaskInfo), any())
++            verify(transitions, never()).startTransition(any(), any(), any())
++        }
++    }
++
++    @Test
++    fun onTransitionReady_freeformOnUntrackedDisplay_notMovedToDesk() {
++        testScope.runTest {
++            val info = mock<TransitionInfo>()
++            val mockChange = mock<TransitionInfo.Change>()
++            val mockTaskInfo = createFreeformTask()
++            whenever(mockChange.taskInfo).thenReturn(mockTaskInfo)
++            whenever(mockChange.mode).thenReturn(TRANSIT_OPEN)
++            whenever(info.changes).thenReturn(listOf(mockChange))
++            whenever(displayController.getDisplay(any())).thenReturn(null)
 +
 +            transitionObserver.onTransitionReady(info)
 +

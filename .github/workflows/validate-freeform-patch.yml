@@ -6,6 +6,7 @@ on:
     paths:
       - 'pdx225-los24-freeform-legacy.patch'
       - '.github/workflows/validate-freeform-patch.yml'
+      - 'README.md'
 
 permissions:
   contents: read
@@ -25,7 +26,7 @@ jobs:
           path: frameworks_base
           fetch-depth: 1
 
-      - name: Apply patch and validate wiring
+      - name: Apply patch and validate source wiring
         shell: bash
         run: |
           set -euo pipefail
@@ -34,8 +35,10 @@ jobs:
           git apply ../pdx225-los24-freeform-legacy.patch
           git diff --check
           grep -q 'DisplayController displayController' libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
-          grep -q 'desktopState,' libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
           grep -q 'displayController.getDisplay(taskInfo.displayId)' libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
+          grep -q 'Legacy freeform tasks do not require Desktop Mode eligibility' libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt
+          grep -q 'onTransitionReady_freeformOnDisplayWithoutDesktopSupport_notMovedToDesk' libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt
+          grep -q 'onTransitionReady_freeformOnUntrackedDisplay_notMovedToDesk' libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt
           mkdir -p ../patched-source
           git diff > ../patched-source/applied-changes.diff
           cp libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt ../patched-source/
@@ -47,7 +50,7 @@ jobs:
       - name: Upload patched source artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pdx225-freeform-patched-source-v2
+          name: pdx225-freeform-patched-source-v3
           path: |
             pdx225-los24-freeform-legacy.patch
             patched-source/
