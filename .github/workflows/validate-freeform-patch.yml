@@ -1,4 +1,4 @@
-name: Validate PDX225 Freeform patch
+name: Validate PDX225 Freeform legacy patch
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ jobs:
       - name: Checkout patch repository
         uses: actions/checkout@v4
 
-      - name: Checkout LineageOS frameworks/base base revision
+      - name: Checkout exact LineageOS source revision
         uses: actions/checkout@v4
         with:
           repository: LineageOS/android_frameworks_base
@@ -25,7 +25,7 @@ jobs:
           path: frameworks_base
           fetch-depth: 1
 
-      - name: Check and apply patch
+      - name: Apply patch and validate wiring
         shell: bash
         run: |
           set -euo pipefail
@@ -33,17 +33,21 @@ jobs:
           git apply --check ../pdx225-los24-freeform-legacy.patch
           git apply ../pdx225-los24-freeform-legacy.patch
           git diff --check
-          git diff --stat
+          grep -q 'DisplayController displayController' libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
+          grep -q 'desktopState,' libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java
+          grep -q 'displayController.getDisplay(taskInfo.displayId)' libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt
           mkdir -p ../patched-source
           git diff > ../patched-source/applied-changes.diff
-          cp -R libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt ../patched-source/
-          cp -R libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt ../patched-source/
-          cp -R libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt ../patched-source/
+          cp libs/WindowManager/Shell/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserver.kt ../patched-source/
+          cp libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellModule.java ../patched-source/
+          cp libs/WindowManager/Shell/src/com/android/wm/shell/windowdecor/common/CaptionVisibilityHelper.kt ../patched-source/
+          cp libs/WindowManager/Shell/tests/unittest/src/com/android/wm/shell/desktopmode/FreeformFallbackTransitionObserverTest.kt ../patched-source/
+          git diff --stat
 
-      - name: Upload validated patch and source
+      - name: Upload patched source artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pdx225-freeform-patched-source
+          name: pdx225-freeform-patched-source-v2
           path: |
             pdx225-los24-freeform-legacy.patch
             patched-source/
